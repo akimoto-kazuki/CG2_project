@@ -104,6 +104,7 @@ public:
 
 	void EmitSparkEffect(const std::string& groupName, const EulerTransform& transform, uint32_t count);
 	void EmitMiningDebrisEffect(const std::string& groupName, const EulerTransform& transform, uint32_t count, const Vector4& color);
+	void EmitGroundDirtEffect(const std::string& groupName, const EulerTransform& transform, uint32_t count);
 	void EmitBloodEffect(const std::string& groupName, const EulerTransform& transform, uint32_t count, const Vector3& direction);
 
 	void EmitCylinderEffect(const std::string& groupName, const EulerTransform& transform, uint32_t count);
