@@ -139,6 +139,10 @@ private:
 	float gravity;				// 重力（毎フレーム下に向かって引っ張る力）
 	float jumpPower;			// ジャンプ力（上に飛び上がる初速）
 	bool isJumping = false;     // 現在ジャンプ中かどうかのフラグ
+	float dodgeTimer_ = 0.0f; // 緊急回避の移動が残っている時間。
+	float dodgeCooldown_ = 0.0f; // 次に緊急回避できるまでの時間。
+	float dodgeInvulnerabilityTimer_ = 0.0f; // 回避中に敵の攻撃を受けない時間。
+	Vector3 dodgeDirection_ = { 0.0f, 0.0f, 0.0f };
 	// 敵
 	Vector3 enemyPosition;
 	Vector3 enemyRotate;
@@ -146,6 +150,8 @@ private:
 	static constexpr int kMaxPlayerHealth = 3;
 	int playerHealth_ = kMaxPlayerHealth;
 	float enemyAttackCooldown_ = 0.0f;
+	float enemyAttackTelegraphTimer_ = 0.0f;
+	bool enemyAttackTelegraphActive_ = false;
 	float enemyHitFlashTimer_ = 0.0f; // 攻撃を受けた敵を白く点滅させる残り時間。
 	float damageFlashTimer_ = 0.0f;
 	float deathAnimationTimer_ = 0.0f;

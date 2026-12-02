@@ -25,11 +25,15 @@ namespace
 		kBossDefeatFlashDuration + kBossDefeatFadeDelay + kBossDefeatFadeDuration;
 	constexpr float kDamageFlashDuration = 0.24f;
 	constexpr float kEnemyAttackInterval = 1.2f;
+	constexpr float kEnemyAttackTelegraphDuration = 0.65f;
 	constexpr float kEnemyHitFlashDuration = 0.18f;
 	constexpr float kEnemyHitFlashBlinkInterval = 0.045f;
 	// 両モデルの幅(0.6)に余裕を少し足し、面同士が触れる手前で止める
 	constexpr float kEnemyAttackRange = 0.65f;
 	constexpr float kEnemySpawnDistance = 3.5f;
+	constexpr float kDodgeDuration = 0.25f;
+	constexpr float kDodgeCooldown = 0.9f;
+	constexpr float kDodgeDistance = 1.2f;
 	constexpr float kDeathAnimationDuration = 0.9f;
 	constexpr float kDeathFadeDuration = 0.7f;
 	constexpr float kDeathFallAngle = 1.45f;
@@ -584,6 +588,8 @@ void GamePlayScene::DrawControlGuide()
 		else
 		{
 			ImGui::TextUnformatted("数字キー: 武器切替 / J または左クリック: 攻撃");
+			ImGui::TextUnformatted("左Shift: 緊急回避（方向入力なしで後退）");
+			ImGui::TextUnformatted("敵が黄色に光ったら攻撃予告");
 		}
 
 		ImGui::Separator();
@@ -914,9 +920,27 @@ void GamePlayScene::UpdateCombat()
 
 	if (horizontalDistance <= kEnemyAttackRange && enemyAttackCooldown_ <= 0.0f)
 	{
-		TakePlayerDamage();
-		enemyAttackCooldown_ = kEnemyAttackInterval;
+		if (!enemyAttackTelegraphActive_)
+		{
+			enemyAttackTelegraphActive_ = true;
+			enemyAttackTelegraphTimer_ = kEnemyAttackTelegraphDuration;
+		}
 	}
+	if (enemyAttackTelegraphActive_)
+	{
+		enemyAttackTelegraphTimer_ -= kDeltaTime;
+		if (enemyAttackTelegraphTimer_ <= 0.0f)
+		{
+			enemyAttackTelegraphTimer_ = 0.0f;
+			enemyAttackTelegraphActive_ = false;
+			if (horizontalDistance <= kEnemyAttackRange)
+			{
+				TakePlayerDamage();
+			}
+			enemyAttackCooldown_ = kEnemyAttackInterval;
+		}
+	}
+	dodgeInvulnerabilityTimer_ = (std::max)(0.0f, dodgeInvulnerabilityTimer_ - kDeltaTime);
 }
 
 // 素材を消費して武器を作成する。初戦は木材、ボス戦前は報酬の鉱石を使う。
@@ -935,6 +959,11 @@ void GamePlayScene::CraftWeapon()
 void GamePlayScene::StartCombat()
 {
 	phase_ = GamePhase::Combat;
+	dodgeTimer_ = 0.0f;
+	dodgeCooldown_ = 0.0f;
+	dodgeInvulnerabilityTimer_ = 0.0f;
+	enemyAttackTelegraphTimer_ = 0.0f;
+	enemyAttackTelegraphActive_ = false;
 	isEnemyAlive = true;
 	enemyMaxHealth_ = kTargetDummyTestMode ? kTargetDummyHealth : (isBossFight_ ? 36 : 21);
 	enemyHealth_ = enemyMaxHealth_;
@@ -1221,7 +1250,7 @@ void GamePlayScene::HandleEnemyDefeated()
 
 void GamePlayScene::TakePlayerDamage()
 {
-	if (isPlayerDead_)
+	if (isPlayerDead_ || dodgeInvulnerabilityTimer_ > 0.0f)
 	{
 		return;
 	}
@@ -1308,6 +1337,7 @@ void GamePlayScene::UpdateHealthBar()
 void GamePlayScene::UpdateSharedGameplay()
 {
 	auto input = Input::GetInstance();
+	dodgeCooldown_ = (std::max)(0.0f, dodgeCooldown_ - kDeltaTime);
 	// 数字キー1～9でホットバーを選択する。装備品以外の枠を選ぶと武器をしまう。
 	for (int slot = 0; slot < 9; ++slot)
 	{
@@ -1360,15 +1390,50 @@ void GamePlayScene::UpdateSharedGameplay()
 	const float cosCameraYaw = std::cos(cameraOrbitYaw_);
 	playerMove.x = localMoveRight * cosCameraYaw - localMoveForward * sinCameraYaw;
 	playerMove.z = localMoveRight * sinCameraYaw + localMoveForward * cosCameraYaw;
+	const float moveLength = std::sqrt(playerMove.x * playerMove.x + playerMove.z * playerMove.z);
+	if (moveLength > 0.0f)
+	{
+		playerMove.x /= moveLength;
+		playerMove.z /= moveLength;
+	}
 
-	if (playerMove.x != 0.0f || playerMove.z != 0.0f)
+	// 左Shiftで短く移動する。方向入力がなければプレイヤーの向きに対して後退する。
+	if (phase_ == GamePhase::Combat && input->WasKeyPressed(DIK_LSHIFT) && dodgeCooldown_ <= 0.0f)
+	{
+		if (moveLength > 0.0f)
+		{
+			dodgeDirection_ = playerMove;
+		}
+		else
+		{
+			dodgeDirection_ = { -std::sin(playerRotate.y), 0.0f, -std::cos(playerRotate.y) };
+		}
+		dodgeTimer_ = kDodgeDuration;
+		dodgeCooldown_ = kDodgeCooldown;
+		dodgeInvulnerabilityTimer_ = kDodgeDuration;
+	}
+
+	if (phase_ == GamePhase::Combat && dodgeTimer_ > 0.0f)
+	{
+		const float dodgeStep = (kDodgeDistance / kDodgeDuration) * kDeltaTime;
+		Vector3 nextPosition = playerPosition;
+		nextPosition.x += dodgeDirection_.x * dodgeStep;
+		if (tileMap_.CanOccupyWorldPosition(nextPosition, kPlayerCollisionRadius, kPlayerHeight))
+		{
+			playerPosition.x = nextPosition.x;
+		}
+
+		nextPosition = playerPosition;
+		nextPosition.z += dodgeDirection_.z * dodgeStep;
+		if (tileMap_.CanOccupyWorldPosition(nextPosition, kPlayerCollisionRadius, kPlayerHeight))
+		{
+			playerPosition.z = nextPosition.z;
+		}
+		dodgeTimer_ = (std::max)(0.0f, dodgeTimer_ - kDeltaTime);
+	}
+	else if (moveLength > 0.0f)
 	{
 		float playerSpeed = 0.1f;
-
-		// 斜め移動時に移動速度が速くならないよう正規化
-		float length = std::sqrt(playerMove.x * playerMove.x + playerMove.z * playerMove.z);
-		playerMove.x /= length;
-		playerMove.z /= length;
 
 		// 軸ごとに衝突判定することで、壁に当たっても壁沿いの移動を続けられる
 		Vector3 nextPosition = playerPosition;
@@ -1452,15 +1517,15 @@ void GamePlayScene::UpdateSharedGameplay()
 	}
 	if (isEnemyAlive)
 	{
-		// 命中直後は短い間隔で白く点滅させ、通常敵／ボスの色は点滅後に戻す。
+		// 攻撃予告中は黄色を優先し、それ以外は命中点滅後に通常色へ戻す。
 		const Vector4 enemyBaseColor = kTargetDummyTestMode
 			? Vector4{ 0.42f, 0.24f, 0.10f, 1.0f }
 			: (isBossFight_ ? Vector4{ 0.55f, 0.08f, 0.75f, 1.0f } : Vector4{ 1.0f, 0.12f, 0.08f, 1.0f });
 		const bool showEnemyHitFlash = enemyHitFlashTimer_ > 0.0f &&
 			static_cast<int>(enemyHitFlashTimer_ / kEnemyHitFlashBlinkInterval) % 2 == 0;
-		enemy3d->SetColor(showEnemyHitFlash
-			? Vector4{ 2.0f, 2.0f, 2.0f, 1.0f }
-			: enemyBaseColor);
+		enemy3d->SetColor(enemyAttackTelegraphActive_
+			? Vector4{ 1.0f, 0.78f, 0.05f, 1.0f }
+			: showEnemyHitFlash ? Vector4{ 2.0f, 2.0f, 2.0f, 1.0f } : enemyBaseColor);
 		enemy3d->SetRotate(enemyRotate);
 		enemy3d->SetTranslate({ enemyPosition.x, enemyPosition.y + kPlayerHeight * 0.5f, enemyPosition.z });
 		enemy3d->Update();
