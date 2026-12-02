@@ -83,6 +83,7 @@ private:
 	void TryMineFront(int verticalOffset = 0);
 	void TryMineBelow();
 	void TryMineTile(int tileX, int tileY, int layer);
+	void TryEmitHammerGroundEffect();
 	void DrawWork();
 	void DrawCombat();
 

@@ -222,6 +222,49 @@ void ParticleManager::EmitMiningDebrisEffect(const std::string& groupName, const
 	}
 }
 
+void ParticleManager::EmitGroundDirtEffect(const std::string& groupName, const EulerTransform& transform, uint32_t count)
+{
+	auto it = particleGroups_.find(groupName);
+	assert(it != particleGroups_.end() && "存在しないグループ名が指定されました。");
+
+	std::uniform_real_distribution<float> distAngle(0.0f, 2.0f * std::numbers::pi_v<float>);
+	std::uniform_real_distribution<float> distSpawnOffset(-0.16f, 0.16f);
+	std::uniform_real_distribution<float> distSpawnHeight(0.06f, 0.12f);
+	std::uniform_real_distribution<float> distHorizontalSpeed(1.8f, 3.8f);
+	std::uniform_real_distribution<float> distUpwardSpeed(0.9f, 2.0f);
+	std::uniform_real_distribution<float> distRotation(-std::numbers::pi_v<float>, std::numbers::pi_v<float>);
+	std::uniform_real_distribution<float> distLifetime(0.35f, 0.6f);
+	std::uniform_real_distribution<float> distScale(0.07f, 0.13f);
+	const Vector4 dirtColor = { 0.55f, 0.30f, 0.12f, 1.0f };
+
+	for (uint32_t i = 0; i < count; ++i)
+	{
+		Particle particle;
+		particle.position = {
+			transform.translate.x + distSpawnOffset(randomEngine_),
+			transform.translate.y + distSpawnHeight(randomEngine_),
+			transform.translate.z + distSpawnOffset(randomEngine_)
+		};
+		const float angle = distAngle(randomEngine_);
+		const float horizontalSpeed = distHorizontalSpeed(randomEngine_);
+		particle.velocity = {
+			std::cos(angle) * horizontalSpeed,
+			distUpwardSpeed(randomEngine_),
+			std::sin(angle) * horizontalSpeed
+		};
+		particle.color = dirtColor;
+		particle.transform = transform;
+		particle.transform.translate = particle.position;
+		particle.transform.scale = { distScale(randomEngine_), distScale(randomEngine_), distScale(randomEngine_) };
+		particle.transform.rotate = { distRotation(randomEngine_), distRotation(randomEngine_), distRotation(randomEngine_) };
+		particle.rotationVelocity = { distRotation(randomEngine_) * 3.0f, distRotation(randomEngine_) * 3.0f, distRotation(randomEngine_) * 3.0f };
+		particle.lifeTime = distLifetime(randomEngine_);
+		particle.currentLifeTime = 0.0f;
+		particle.useGravity = true;
+		it->second.particles.push_back(particle);
+	}
+}
+
 void ParticleManager::EmitBloodEffect(const std::string& groupName, const EulerTransform& transform, uint32_t count, const Vector3& direction)
 {
 	auto it = particleGroups_.find(groupName);

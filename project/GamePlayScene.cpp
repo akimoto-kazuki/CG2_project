@@ -874,6 +874,73 @@ void GamePlayScene::TryMineTile(int tileX, int tileY, int layer)
 	}
 }
 
+void GamePlayScene::TryEmitHammerGroundEffect()
+{
+	// 地面を叩く演出なので、ジャンプ中や緊急回避中の空振りでは出さない。
+	if (isJumping || dodgeTimer_ > 0.0f)
+	{
+		return;
+	}
+
+	// UpdateWeaponVisuals の振り下ろし終端と同じ姿勢から、ハンマー頭部の接地点を求める。
+	constexpr float kHammerImpactAngle = 2.15f;
+	constexpr float kHammerPivotX = 0.40f;
+	constexpr float kHammerPivotZ = 0.12f;
+	constexpr float kHammerHeadLength = 0.86f;
+	const float localZ = kHammerPivotZ + kHammerHeadLength * std::sin(kHammerImpactAngle);
+	const float yaw = playerRotate.y;
+	const Vector3 impactPosition = {
+		playerPosition.x + kHammerPivotX * std::cos(yaw) + localZ * std::sin(yaw),
+		playerPosition.y,
+		playerPosition.z - kHammerPivotX * std::sin(yaw) + localZ * std::cos(yaw)
+	};
+
+	int tileX = 0;
+	int tileY = 0;
+	if (!tileMap_.WorldToTile(impactPosition, tileX, tileY))
+	{
+		return;
+	}
+
+	TileMap::TileType groundType = TileMap::TileType::Air;
+	float groundSurfaceY = 0.0f;
+	bool foundSurface = false;
+	for (int layer = TileMap::kMaxVerticalLayer; layer >= TileMap::kMinVerticalLayer; --layer)
+	{
+		const TileMap::TileType tileType = tileMap_.GetTile(tileX, tileY, layer);
+		if (tileType == TileMap::TileType::Air || tileType == TileMap::TileType::Wall)
+		{
+			continue;
+		}
+
+		groundType = tileType;
+		groundSurfaceY = (layer + 1) * TileMap::kTileSize;
+		foundSurface = true;
+		break;
+	}
+
+	// 対象の面が現在の足場と同じ高さにある時だけ、上面への打撃として扱う。
+	if (!foundSurface || std::abs(groundSurfaceY - playerPosition.y) > 0.18f)
+	{
+		return;
+	}
+
+	// 素材ごとの発生可否はここに追加できる。現時点では土ブロックのみ。
+	switch (groundType)
+	{
+	case TileMap::TileType::Dirt:
+		break;
+	default:
+		return;
+	}
+
+	const EulerTransform effectTransform = {
+		{ 1.0f, 1.0f, 1.0f }, {},
+		{ impactPosition.x, groundSurfaceY + 0.02f, impactPosition.z }
+	};
+	ParticleManager::GetInstance()->EmitGroundDirtEffect("miningDebris", effectTransform, 10);
+}
+
 void GamePlayScene::UpdateCombat()
 {
 	if (!isEnemyAlive || isPlayerDead_)
@@ -892,6 +959,10 @@ void GamePlayScene::UpdateCombat()
 		if (!attackHitResolved_ && progress >= hitTime)
 		{
 			attackHitResolved_ = true;
+			if (equippedWeapon_ == WeaponType::WoodHammer)
+			{
+				TryEmitHammerGroundEffect();
+			}
 			ResolvePlayerAttackHit();
 		}
 		if (progress >= 1.0f)
