@@ -64,12 +64,10 @@ void GamePlayScene::Initialize()
 	attackHitResolved_ = false;
 	isCombatIntroActive_ = false;
 	combatIntroStep_ = 0;
-	playerHealth_ = kMaxPlayerHealth;
 	enemyAttackCooldown_ = 0.0f;
 	damageFlashTimer_ = 0.0f;
 	deathAnimationTimer_ = 0.0f;
 	deathStartRotationX_ = 0.0f;
-	isPlayerDead_ = false;
 	gameOverTransitionRequested_ = false;
 
 	auto dxCommon = DirectXCommon::GetInstance();
@@ -91,12 +89,11 @@ void GamePlayScene::Initialize()
 	// --- 描画オブジェクトパラメータ設定 ---
 	// オブジェクト
 	//	プレイヤー
+	player_.Initialize();
 	playerPosition = { 0.0f,TileMap::kTileSize,10.0f };
 	playerIsInsideMap_ = tileMap_.WorldToTile(playerPosition, playerTileX_, playerTileY_);
 	playerRotate = { 0.0f,0.0f,0.0f };
-	velocityY = 0.0f;         // Y軸方向の現在の速度
-	gravity = -0.025f;        // 重力（毎フレーム下に向かって引っ張る力）
-	jumpPower = 0.3f;         // ジャンプ力（上に飛び上がる初速）
+	player_.SetTransform(playerPosition, playerRotate);
 	// 初期装備は斧にする。
 	currentTool_ = TileMap::ToolType::Axe;
 	dirtCount_ = 0;
@@ -877,7 +874,7 @@ void GamePlayScene::TryMineTile(int tileX, int tileY, int layer)
 void GamePlayScene::TryEmitHammerGroundEffect()
 {
 	// 地面を叩く演出なので、ジャンプ中や緊急回避中の空振りでは出さない。
-	if (isJumping || dodgeTimer_ > 0.0f)
+	if (player_.IsJumping() || dodgeTimer_ > 0.0f)
 	{
 		return;
 	}
@@ -1348,8 +1345,7 @@ void GamePlayScene::TakePlayerDamage()
 		isPlayerDead_ = true;
 		deathAnimationTimer_ = 0.0f;
 		deathStartRotationX_ = playerRotate.x;
-		velocityY = 0.0f;
-		isJumping = false;
+		player_.StopVerticalMotion();
 	}
 }
 
@@ -1450,11 +1446,7 @@ void GamePlayScene::UpdateSharedGameplay()
 	if (input->IsKeyDown(DIK_A)) localMoveRight -= 1.0f;
 	if (input->IsKeyDown(DIK_W)) localMoveForward += 1.0f;
 	if (input->IsKeyDown(DIK_S)) localMoveForward -= 1.0f;
-	if (input->WasKeyPressed(DIK_SPACE) && !isJumping)
-	{
-		velocityY = jumpPower; // 上方向への初速を与える
-		isJumping = true;      // ジャンプ状態をオンにする
-	}
+	const bool jumpPressed = input->WasKeyPressed(DIK_SPACE);
 
 	// 水平方向のカメラ回転に合わせてWASDを回し、カメラ正面を前進方向にする。
 	const float sinCameraYaw = std::sin(cameraOrbitYaw_);
@@ -1467,6 +1459,8 @@ void GamePlayScene::UpdateSharedGameplay()
 		playerMove.x /= moveLength;
 		playerMove.z /= moveLength;
 	}
+
+	//player_.Update(playerMove, tileMap_);
 
 	// 左Shiftで短く移動する。方向入力がなければプレイヤーの向きに対して後退する。
 	if (phase_ == GamePhase::Combat && input->WasKeyPressed(DIK_LSHIFT) && dodgeCooldown_ <= 0.0f)
@@ -1501,61 +1495,20 @@ void GamePlayScene::UpdateSharedGameplay()
 			playerPosition.z = nextPosition.z;
 		}
 		dodgeTimer_ = (std::max)(0.0f, dodgeTimer_ - kDeltaTime);
-	}
-	else if (moveLength > 0.0f)
-	{
-		float playerSpeed = 0.1f;
-
-		// 軸ごとに衝突判定することで、壁に当たっても壁沿いの移動を続けられる
-		Vector3 nextPosition = playerPosition;
-		nextPosition.x += playerMove.x * playerSpeed;
-		if (tileMap_.CanOccupyWorldPosition(nextPosition, kPlayerCollisionRadius, kPlayerHeight))
-		{
-			playerPosition.x = nextPosition.x;
-		}
-
-		nextPosition = playerPosition;
-		nextPosition.z += playerMove.z * playerSpeed;
-		if (tileMap_.CanOccupyWorldPosition(nextPosition, kPlayerCollisionRadius, kPlayerHeight))
-		{
-			playerPosition.z = nextPosition.z;
-		}
-
-		// 2. 移動方向を向くように回転（敵の処理と同じatan2を使用）
-		playerRotate.y = std::atan2(playerMove.x, playerMove.z);
-	}
-	playerIsInsideMap_ = tileMap_.WorldToTile(playerPosition, playerTileX_, playerTileY_);
-
-	// 接地中も毎フレーム重力を適用する。
-	// 足元のブロックを採掘して消えた場合、次の層まで落下できる。
-	const float previousFeetY = playerPosition.y;
-	velocityY += gravity;
-	const float nextFeetY = playerPosition.y + velocityY;
-	float landingY = 0.0f;
-
-	if (velocityY <= 0.0f && tileMap_.FindLandingSurface(
-		playerPosition, kPlayerCollisionRadius, previousFeetY, nextFeetY, landingY))
-	{
-		playerPosition.y = landingY;
-		velocityY = 0.0f;
-		isJumping = false;
+		// Scene側で回避移動した位置・向きをPlayerにも反映する
+		player_.SetTransform(playerPosition, playerRotate);
+		player_.Update({ 0.0f, 0.0f, 0.0f }, jumpPressed, tileMap_);
 	}
 	else
 	{
-		Vector3 nextPosition = playerPosition;
-		nextPosition.y = nextFeetY;
-		if (tileMap_.CanOccupyWorldPosition(nextPosition, kPlayerCollisionRadius, kPlayerHeight))
-		{
-			playerPosition.y = nextFeetY;
-		}
-		else
-		{
-			// 上にブロックがある場合は頭が当たったところで上昇を止める
-			velocityY = 0.0f;
-		}
-		isJumping = true;
+		// 通常移動はPlayerに任せる
+		player_.Update(playerMove, jumpPressed, tileMap_);
 	}
+	playerPosition = player_.GetPosition();
+	playerRotate = player_.GetRotation();
+	playerIsInsideMap_ = tileMap_.WorldToTile(playerPosition, playerTileX_, playerTileY_);
 
+	// 接地中も毎フレーム重力を適用する。
 	float pos = 0.0f;
 	camera->Update();
 	object3d->SetRotate(playerRotate);
