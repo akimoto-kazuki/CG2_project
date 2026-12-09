@@ -23,6 +23,9 @@
 #include "ParticleEmitter.h"
 #include "TileMap.h"
 
+// プレイヤー
+#include "Player.h"
+
 class GamePlayScene : public BaseScene
 {
 public:
@@ -122,6 +125,7 @@ private:
 
 	// --- 3Dオブジェクト用パラメータ ---
 	// プレイヤー
+	Player player_;
 	static constexpr float kPlayerCollisionRadius = 0.3f;
 	static constexpr float kPlayerHeight = 1.6f;
 	Vector3 playerPosition;
@@ -136,10 +140,6 @@ private:
 	int oreCount_ = 0;
 	int woodCount_ = 0;
 	// 次の戦闘に向けた作業目標。達成判定と作業パートの案内表示で共用する。
-	float velocityY;			// Y軸方向の現在の速度
-	float gravity;				// 重力（毎フレーム下に向かって引っ張る力）
-	float jumpPower;			// ジャンプ力（上に飛び上がる初速）
-	bool isJumping = false;     // 現在ジャンプ中かどうかのフラグ
 	float dodgeTimer_ = 0.0f; // 緊急回避の移動が残っている時間。
 	float dodgeCooldown_ = 0.0f; // 次に緊急回避できるまでの時間。
 	float dodgeInvulnerabilityTimer_ = 0.0f; // 回避中に敵の攻撃を受けない時間。
